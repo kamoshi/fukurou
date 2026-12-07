@@ -26,7 +26,7 @@
         cargoLock.lockFile = ./Cargo.lock;
 
         nativeBuildInputs = with serverPkgs; [ pkg-config ];
-        buildInputs = with serverPkgs; [ sqlite ];
+        buildInputs = with serverPkgs; [ openssl sqlite ];
       };
     in
     {
