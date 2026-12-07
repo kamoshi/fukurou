@@ -4,7 +4,7 @@ use axum::{Router, routing::get};
 use chrono::{Duration, Utc};
 use gemini_rust::{Gemini, client::Model};
 use miniflux_api::MinifluxApi;
-use miniflux_api::models::{EntryStatus, OrderBy, OrderDirection};
+use miniflux_api::models::{EntryFilter, EntryStatus, OrderBy, OrderDirection};
 use reqwest::Client;
 use url::Url;
 
@@ -40,7 +40,10 @@ async fn test_miniflux() -> String {
         return "MINIFLUX_API_TOKEN is not set".to_string();
     }
 
-    let api = MinifluxApi::new_from_token(&url, api_token);
+    let api = match MinifluxApi::new_from_token(&url, api_token) {
+        Ok(api) => api,
+        Err(err) => return format!("Failed to create Miniflux client: {err:?}"),
+    };
 
     let http_client = Client::new();
 
@@ -49,20 +52,14 @@ async fn test_miniflux() -> String {
 
     // 2. Fetch entries using a parameterized query
     // Parameters: status, offset, limit, order, direction, before, after, etc.
+    let filter = EntryFilter::default()
+        .status(EntryStatus::Unread)
+        .limit(20)
+        .order(OrderBy::PublishedAt)
+        .direction(OrderDirection::Desc)
+        .after(two_days_ago);
     let entries = api
-        .get_entries(
-            Some(EntryStatus::Unread),  // Filter only unread
-            None,                       // offset
-            Some(20),                   // limit
-            Some(OrderBy::PublishedAt), // order
-            Some(OrderDirection::Desc), // direction
-            None,                       // before
-            Some(two_days_ago),         // after: entries published since this timestamp
-            None,                       // before_entry_id
-            None,                       // after_entry_id
-            None,                       // starred
-            &http_client,
-        )
+        .get_entries(&filter, &http_client)
         .await;
 
     let entries = match entries {
@@ -101,9 +98,10 @@ async fn test_gemini() -> String {
     let data = format!("I have the following articles from RSS tracker: {data}");
 
     match client
-        .generate_content()
+        .create_interaction()
+        .with_model(Model::Gemini25Flash.to_string())
         .with_system_instruction(SYSTEM)
-        .with_user_message(data)
+        .with_text(data)
         // Controls max output tokens length (e.g. 50 tokens)
         .with_max_output_tokens(2048)
         // Controls randomness/creativity.
@@ -112,12 +110,10 @@ async fn test_gemini() -> String {
         // Nucleus sampling. Limits choices to the most probable tokens
         // whose probabilities add up to top_p (0.0 to 1.0)
         .with_top_p(0.9)
-        // Top-K sampling. Limits choices to the K most probable tokens
-        .with_top_k(40)
         .execute()
         .await
     {
-        Ok(response) => response.text(),
+        Ok(response) => response.output_text(),
         Err(e) => format!("Error: {}", e),
     }
 }

@@ -1,4 +1,5 @@
 use std::env;
+use std::sync::OnceLock;
 
 use chrono::{Datelike, Timelike};
 use serenity::async_trait;
@@ -9,19 +10,23 @@ use serenity::model::prelude::ChannelId;
 use serenity::model::prelude::Message;
 use serenity::prelude::Context;
 use serenity::prelude::*;
-use tokio::time::{Duration, sleep};
+use tokio::task::JoinHandle;
+use tokio::time::Duration;
 
-fn init(ctx: Context) {
-    tokio::spawn(async move {
-        let channel = ChannelId::new(841002228964786197);
-        //let channel = ChannelId(1047123653847957544);
+static DISCORD: OnceLock<JoinHandle<()>> = OnceLock::new();
 
-        let mut last_sent = 0_u32;
-        loop {
-            sleep(Duration::from_secs(10)).await;
-            papal(&ctx.http, &channel, &mut last_sent).await;
-        }
-    });
+fn init(ctx: Context) -> &'static JoinHandle<()> {
+    DISCORD.get_or_init(|| tokio::spawn(papal_loop(ctx)))
+}
+
+async fn papal_loop(ctx: Context) {
+    let channel = ChannelId::new(841002228964786197);
+    let mut last_sent = 0_u32;
+
+    loop {
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        papal(&ctx.http, &channel, &mut last_sent).await;
+    }
 }
 
 async fn papal(http: &Http, channel: &ChannelId, last_sent: &mut u32) {

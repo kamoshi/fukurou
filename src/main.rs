@@ -3,8 +3,8 @@ mod discord;
 mod external;
 mod internal;
 
-use std::env;
-use tokio::net::TcpListener;
+use std::{env, path::Path};
+use tokio::net::{TcpListener, UnixListener};
 
 /// Template environment, abstracting over autoreload (debug) and embedded (release).
 #[derive(Clone)]
@@ -16,7 +16,7 @@ pub struct JinjaEnv {
 }
 
 impl JinjaEnv {
-    pub fn render(&self, name: &str, ctx: impl serde::Serialize) -> String {
+    pub fn render(&self, name: &str, ctx: impl Into<minijinja::Value>) -> String {
         #[cfg(debug_assertions)]
         {
             let env = self
@@ -67,27 +67,71 @@ pub fn make_jinja() -> JinjaEnv {
     }
 }
 
+#[derive(Debug)]
+pub enum Listener {
+    Tcp(TcpListener),
+    Unix(UnixListener),
+}
+
+impl Listener {
+    async fn bind(host: &str, port: &str) -> anyhow::Result<Listener> {
+        let address = if host.starts_with("unix://") {
+            host.to_string()
+        } else {
+            format!("{host}:{port}")
+        };
+
+        match address.strip_prefix("unix://") {
+            Some(path) =>  {
+                let path = Path::new(path);
+
+                if path.exists() {
+                    tokio::fs::remove_file(path).await?;
+                }
+
+                let inner = UnixListener::bind(path)?;
+                Ok(Listener::Unix(inner))
+            }
+            None => {
+                let inner = TcpListener::bind(address).await?;
+                Ok(Listener::Tcp(inner))
+            }
+        }
+    }
+
+    async fn serve(self, router: axum::Router) -> anyhow::Result<()> {
+        match self {
+            Listener::Tcp(listener) => {
+                axum::serve(listener, router).await?;
+            },
+            Listener::Unix(listener) => {
+                axum::serve(listener, router).await?;
+            },
+        };
+
+        Ok(())
+    }
+}
+
 #[tokio::main]
-async fn main() {
+async fn main() -> anyhow::Result<()> {
     #[cfg(not(debug_assertions))]
     let _discord = tokio::spawn(discord::run());
 
-    let external_port = env::var("PORT").unwrap_or_else(|_| "3000".to_string());
-    let internal_port = env::var("PORT_INTERNAL").unwrap_or_else(|_| "3001".to_string());
+    let external_listener = {
+        let external_host = env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let external_port = env::var("PORT").unwrap_or_else(|_| "3000".to_string());
+        Listener::bind(&external_host, &external_port).await?
+    };
 
-    let external_addr = format!("0.0.0.0:{}", external_port);
-    let internal_addr = format!("0.0.0.0:{}", internal_port);
+    let internal_listener = {
+        let internal_host = env::var("HOST_INTERNAL").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let internal_port = env::var("PORT_INTERNAL").unwrap_or_else(|_| "3001".to_string());
+        Listener::bind(&internal_host, &internal_port).await?
+    };
 
-    let external_listener = TcpListener::bind(&external_addr)
-        .await
-        .expect("Failed to bind to external port");
-
-    let internal_listener = TcpListener::bind(&internal_addr)
-        .await
-        .expect("Failed to bind to internal port");
-
-    println!("External server running on http://{}", external_addr);
-    println!("Internal server running on http://{}", internal_addr);
+    println!("External server running on {:?}", external_listener);
+    println!("Internal server running on {:?}", internal_listener);
 
     let state_dir = env::var("STATE_DIRECTORY").unwrap_or_else(|_| ".".to_string());
     let db_url = format!("sqlite:{}/hn.db?mode=rwc", state_dir);
@@ -104,11 +148,13 @@ async fn main() {
         .expect("Failed to run migrations");
 
     let jinja = make_jinja();
-    let external_server = axum::serve(external_listener, external::router(jinja.clone()));
-    let internal_server = axum::serve(internal_listener, internal::router(pool, jinja));
+    let external_server = external_listener.serve(external::router(jinja.clone()));
+    let internal_server = internal_listener.serve(internal::router(pool, jinja));
 
     tokio::select! {
         res = external_server => res.expect("External server failed"),
         res = internal_server => res.expect("Internal server failed"),
     }
+
+    Ok(())
 }

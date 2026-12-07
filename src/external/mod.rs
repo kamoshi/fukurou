@@ -11,7 +11,7 @@ use chrono::{Duration, Local, Timelike, Utc};
 use gemini_rust::{Gemini, Model};
 use miniflux_api::{
     MinifluxApi,
-    models::{EntryStatus, OrderBy, OrderDirection},
+    models::{EntryFilter, EntryID, EntryStatus, OrderBy, OrderDirection},
 };
 use reqwest::Client;
 use tokio::sync::Mutex;
@@ -119,7 +119,7 @@ fn md_to_html(md: &str) -> String {
     format!("{}\n<div class='summary-widget'>{}\n</div>", STYLE, html)
 }
 
-async fn get_rss_data() -> (String, Vec<i64>) {
+async fn get_rss_data() -> (String, Vec<EntryID>) {
     // 1. Initialize the client for megumu
     // The domain is rss.kamoshi.org as defined in your Nix configuration
     let url = Url::parse("https://rss.kamoshi.org").unwrap();
@@ -129,7 +129,10 @@ async fn get_rss_data() -> (String, Vec<i64>) {
         return ("MINIFLUX_API_TOKEN is not set".to_string(), vec![]);
     }
 
-    let api = MinifluxApi::new_from_token(&url, api_token);
+    let api = match MinifluxApi::new_from_token(&url, api_token) {
+        Ok(api) => api,
+        Err(err) => return (format!("Failed to create Miniflux client: {err:?}"), vec![]),
+    };
 
     let http_client = Client::new();
 
@@ -138,20 +141,14 @@ async fn get_rss_data() -> (String, Vec<i64>) {
 
     // 2. Fetch entries using a parameterized query
     // Parameters: status, offset, limit, order, direction, before, after, etc.
+    let filter = EntryFilter::default()
+        .status(EntryStatus::Unread)
+        .limit(20)
+        .order(OrderBy::PublishedAt)
+        .direction(OrderDirection::Desc)
+        .after(two_days_ago);
     let entries = api
-        .get_entries(
-            Some(EntryStatus::Unread),  // Filter only unread
-            None,                       // offset
-            Some(20),                   // limit
-            Some(OrderBy::PublishedAt), // order
-            Some(OrderDirection::Desc), // direction
-            None,                       // before
-            Some(two_days_ago),         // after: entries published since this timestamp
-            None,                       // before_entry_id
-            None,                       // after_entry_id
-            None,                       // starred
-            &http_client,
-        )
+        .get_entries(&filter, &http_client)
         .await;
 
     let entries = match entries {
@@ -159,7 +156,7 @@ async fn get_rss_data() -> (String, Vec<i64>) {
         Err(err) => return (format!("Failed to fetch entries: {:?}", err), vec![]),
     };
 
-    let entry_ids: Vec<i64> = entries.iter().map(|e| e.id).collect();
+    let entry_ids: Vec<EntryID> = entries.iter().map(|e| e.id).collect();
 
     // 3. Process the results
     let mut output = String::new();
@@ -216,13 +213,13 @@ async fn summary() -> Response {
         format!("Current time: {time}\nI have the following articles from RSS tracker: {data}");
 
     let result = match client
-        .generate_content()
+        .create_interaction()
+        .with_model(MODEL.to_string())
         .with_system_instruction(SYSTEM)
-        .with_user_message(data)
+        .with_text(data)
         .with_max_output_tokens(4096)
         .with_temperature(0.7)
         .with_top_p(0.9)
-        .with_top_k(40)
         .execute()
         .await
     {
@@ -231,14 +228,15 @@ async fn summary() -> Response {
                 let url = Url::parse("https://rss.kamoshi.org").unwrap();
                 let api_token = env::var("TOKEN_MINIFLUX").unwrap_or_default();
                 if !api_token.is_empty() {
-                    let api = MinifluxApi::new_from_token(&url, api_token);
-                    let http_client = Client::new();
-                    let _ = api
-                        .update_entries_status(entry_ids, EntryStatus::Read, &http_client)
-                        .await;
+                    if let Ok(api) = MinifluxApi::new_from_token(&url, api_token) {
+                        let http_client = Client::new();
+                        let _ = api
+                            .update_entries_status(entry_ids, EntryStatus::Read, &http_client)
+                            .await;
+                    }
                 }
             }
-            response.text()
+            response.output_text()
         }
         Err(e) => return format!("Error: {e}").into_response(),
     };

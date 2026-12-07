@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::{collections::HashMap, future::Future, sync::LazyLock};
 use tokio::sync::Mutex;
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct FeedItem {
     url: &'static str,
     title: &'static str,
@@ -27,7 +27,7 @@ impl FeedItem {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct FeedGroup {
     title: &'static str,
     feeds: &'static [FeedItem],
@@ -53,7 +53,7 @@ pub async fn index(State(state): State<crate::external::AppState>) -> Response {
     let html = state.jinja.render(
         "rss/index.jinja",
         minijinja::context! {
-            groups => GROUPS,
+            groups => minijinja::value::Serde(GROUPS),
         },
     );
 

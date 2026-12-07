@@ -63,10 +63,22 @@
           options.services.fukurou = {
             enable = lib.mkEnableOption "Fukurou Service";
 
+            host = lib.mkOption {
+              type = lib.types.str;
+              default = "127.0.0.1";
+              description = "Address to bind the external API listener to.";
+            };
+
             port = lib.mkOption {
               type = lib.types.port;
               default = 3000;
               description = "Port to listen on.";
+            };
+
+            hostInternal = lib.mkOption {
+              type = lib.types.str;
+              default = "127.0.0.1";
+              description = "Address to bind the internal API listener to.";
             };
 
             portInternal = lib.mkOption {
@@ -91,24 +103,71 @@
 
               serviceConfig = {
                 ExecStart = "${fukurou}/bin/fukurou";
-                DynamicUser = true;
                 StateDirectory = "fukurou";
+                DynamicUser = true;
                 MemoryMax = "64M";
+                UMask = "0077";
+
                 EnvironmentFile = cfg.envFile;
                 Environment = [
+                  "HOST=${toString cfg.host}"
                   "PORT=${toString cfg.port}"
+                  "HOST_INTERNAL=${toString cfg.hostInternal}"
                   "PORT_INTERNAL=${toString cfg.portInternal}"
                 ];
+
                 Restart = "always";
                 RestartSec = "10s";
 
-                # Hardening options
+                # Capabilities
                 CapabilityBoundingSet = "";
                 NoNewPrivileges = true;
+
+                # Filesystem
                 ProtectSystem = "strict";
                 ProtectHome = true;
                 PrivateTmp = true;
                 PrivateDevices = true;
+
+                # Kernel protection
+                ProtectClock = true;
+                ProtectKernelLogs = true;
+                ProtectKernelModules = true;
+                ProtectKernelTunables = true;
+                ProtectControlGroups = true;
+                ProtectHostname = true;
+
+                # Process isolation
+                ProtectProc = "invisible";
+                ProcSubset = "pid";
+                PrivateUsers = true;
+
+                # Execution restrictions
+                LockPersonality = true;
+                MemoryDenyWriteExecute = true;
+                SystemCallArchitectures = "native";
+
+                # Restrict namespaces
+                RestrictNamespaces = [
+                  "~cgroup"
+                  "~ipc"
+                  "~net"
+                  "~mnt"
+                  "~uts"
+                  "~user"
+                  "~pid"
+                ];
+
+                # Restrict networking
+                RestrictAddressFamilies = [
+                  "AF_INET"
+                  "AF_INET6"
+                  "AF_UNIX"
+                ];
+
+                # Resource and scheduling restrictions
+                RestrictRealtime = true;
+                RestrictSUIDSGID = true;
               };
             };
           };

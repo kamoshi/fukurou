@@ -70,7 +70,7 @@ struct StoryData {
     rating: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct StoryContext {
     id: i64,
     title: String,
@@ -86,7 +86,7 @@ struct StoryContext {
     rating_html: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct TabContext {
     key: String,
     label: String,
@@ -337,8 +337,8 @@ async fn index(
             today => today_str,
             prev_date => prev_date,
             next_date => next_date,
-            tabs => tabs,
-            stories => stories_ctx,
+            tabs => minijinja::value::Serde(tabs),
+            stories => minijinja::value::Serde(stories_ctx),
             fetch_error => fetch_error,
         },
     );
@@ -346,7 +346,7 @@ async fn index(
     Html(html)
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize)]
 struct RatingButton {
     val: &'static str,
     emoji: &'static str,
@@ -376,7 +376,7 @@ fn render_rating_group_html(
         minijinja::context! {
             id => id,
             current_rating => current_rating,
-            buttons => buttons,
+            buttons => minijinja::value::Serde(buttons),
         },
     )
 }
