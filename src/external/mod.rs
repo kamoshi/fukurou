@@ -7,7 +7,7 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::get,
 };
-use chrono::{Duration, Local, Timelike, Utc};
+use jiff::{Span, Timestamp, ZonedDateTime};
 use gemini_rust::{Gemini, Model};
 use miniflux_api::{
     MinifluxApi,
@@ -101,7 +101,7 @@ const STYLE: &str = r#"
 
 const MODEL: Model = Model::Gemini3Flash;
 
-type CachedSummary = (chrono::DateTime<Local>, String);
+type CachedSummary = (ZonedDateTime, String);
 
 static SUMMARY_CACHE: LazyLock<Mutex<Option<CachedSummary>>> = LazyLock::new(|| Mutex::new(None));
 
@@ -137,7 +137,7 @@ async fn get_rss_data() -> (String, Vec<EntryID>) {
     let http_client = Client::new();
 
     // Calculate the Unix timestamp for 2 days ago
-    let two_days_ago = (Utc::now() - Duration::days(2)).timestamp();
+    let two_days_ago = Timestamp::now().as_second() - 2 * 24 * 60 * 60;
 
     // 2. Fetch entries using a parameterized query
     // Parameters: status, offset, limit, order, direction, before, after, etc.
@@ -176,14 +176,14 @@ async fn get_rss_data() -> (String, Vec<EntryID>) {
 
 async fn summary() -> Response {
     let mut cache = SUMMARY_CACHE.lock().await;
-    let now = Local::now();
+    let now = ZonedDateTime::now();
 
     if let Some((cached_time, cached_result)) = &*cache {
         // Shift time back by 6 hours so the natural 12-hour halves (AM/PM) align exactly with [06:00, 18:00) and [18:00, 06:00)
-        let c = *cached_time - Duration::hours(6);
-        let n = now - Duration::hours(6);
+        let c = cached_time.checked_add(Span::new().hours(-6)).unwrap();
+        let n = now.checked_add(Span::new().hours(-6)).unwrap();
 
-        if c.date_naive() == n.date_naive() && (c.hour() / 12) == (n.hour() / 12) {
+        if c.date() == n.date() && (c.hour() / 12) == (n.hour() / 12) {
             // Return cached HTML with Glance headers
             return (
                 [
@@ -208,7 +208,7 @@ async fn summary() -> Response {
 
     let (data, entry_ids) = get_rss_data().await;
 
-    let time = Local::now().format("%Y-%m-%d %H:%M").to_string();
+    let time = ZonedDateTime::now().strftime("%Y-%m-%d %H:%M").to_string();
     let data =
         format!("Current time: {time}\nI have the following articles from RSS tracker: {data}");
 

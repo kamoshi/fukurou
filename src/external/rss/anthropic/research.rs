@@ -1,5 +1,5 @@
 use axum::{http::StatusCode, response::Response};
-use chrono::NaiveDate;
+use jiff::{civil::Date, fmt::rfc2822};
 use reqwest::Client;
 use rss::{CategoryBuilder, ChannelBuilder, GuidBuilder, ItemBuilder};
 use scraper::{Html, Selector};
@@ -75,10 +75,10 @@ async fn render_feed() -> Result<String, (StatusCode, String)> {
                 .next()
                 .map(|e| e.text().collect::<String>())?;
 
-            let pub_date = NaiveDate::parse_from_str(raw_date.trim(), "%b %e, %Y")
+            let pub_date = Date::strptime("%b %e, %Y", raw_date.trim())
                 .ok()
-                .and_then(|d| d.and_hms_opt(0, 0, 0))
-                .map(|dt| dt.and_utc().to_rfc2822())?;
+                .and_then(|d| d.in_tz("UTC").ok())
+                .and_then(|dt| rfc2822::to_string(&dt).ok())?;
 
             let subject = el
                 .select(&subject_selector)

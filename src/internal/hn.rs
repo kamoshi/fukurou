@@ -4,7 +4,7 @@ use axum::{
     response::{Html, IntoResponse},
     routing::get,
 };
-use chrono::{NaiveDate, Utc};
+use jiff::{Timestamp, civil::Date};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool};
@@ -35,19 +35,13 @@ pub fn router(pool: SqlitePool, jinja: crate::JinjaEnv) -> Router {
         .with_state(state)
 }
 
-fn parse_date(s: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()
+fn parse_date(s: &str) -> Option<Date> {
+    s.parse().ok()
 }
 
-fn day_bounds(date: NaiveDate) -> (i64, i64) {
-    let start = date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp();
-    let end = date
-        .succ_opt()
-        .unwrap_or(date)
-        .and_hms_opt(0, 0, 0)
-        .unwrap()
-        .and_utc()
-        .timestamp();
+fn day_bounds(date: Date) -> (i64, i64) {
+    let start = date.in_tz("UTC").unwrap().timestamp().as_second();
+    let end = date.tomorrow().unwrap().in_tz("UTC").unwrap().timestamp().as_second();
     (start, end)
 }
 
@@ -122,7 +116,7 @@ struct RatedStory {
     rating: String,
 }
 
-async fn fetch_day_algolia(client: &Client, date: NaiveDate) -> Result<Vec<AlgoliaHit>, String> {
+async fn fetch_day_algolia(client: &Client, date: Date) -> Result<Vec<AlgoliaHit>, String> {
     let (start, end) = day_bounds(date);
     let url = format!(
         "http://hn.algolia.com/api/v1/search?tags=story&numericFilters=created_at_i>={},created_at_i<={}&hitsPerPage=20",
@@ -144,20 +138,12 @@ async fn index(
     let filter = query.filter.unwrap_or_else(|| "all".to_string());
     let sort = query.sort.unwrap_or_else(|| "points".to_string());
 
-    let today = Utc::now().date_naive();
-    let today_str = today.format("%Y-%m-%d").to_string();
+    let today = Timestamp::now().in_tz("UTC").unwrap().date();
+    let today_str = today.to_string();
     let date = query.date.as_deref().and_then(parse_date).unwrap_or(today);
-    let date_str = date.format("%Y-%m-%d").to_string();
-    let prev_date = date
-        .pred_opt()
-        .unwrap_or(date)
-        .format("%Y-%m-%d")
-        .to_string();
-    let next_date = date
-        .succ_opt()
-        .unwrap_or(date)
-        .format("%Y-%m-%d")
-        .to_string();
+    let date_str = date.to_string();
+    let prev_date = date.yesterday().unwrap_or(date).to_string();
+    let next_date = date.tomorrow().unwrap_or(date).to_string();
     let (start_ts, end_ts) = day_bounds(date);
 
     // Fetch top 20 from Algolia (non-blocking on error)
@@ -282,7 +268,7 @@ async fn index(
         filtered.sort_by(|a, b| b.points.cmp(&a.points));
     }
 
-    let now = Utc::now().timestamp();
+    let now = Timestamp::now().as_second();
     let stories_ctx: Vec<StoryContext> = filtered
         .into_iter()
         .map(|s| {

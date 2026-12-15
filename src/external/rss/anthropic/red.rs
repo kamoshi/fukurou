@@ -1,5 +1,5 @@
 use axum::{http::StatusCode, response::Response};
-use chrono::Utc;
+use jiff::{Timestamp, civil::Date, fmt::rfc2822};
 use reqwest::Client;
 use rss::{ChannelBuilder, GuidBuilder, ItemBuilder};
 use scraper::{Html, Selector};
@@ -49,7 +49,7 @@ async fn render_feed() -> Result<String, (StatusCode, String)> {
     let title_selector = Selector::parse("h3").unwrap();
     let desc_selector = Selector::parse("div.description").unwrap();
 
-    let mut current_date: Option<chrono::NaiveDate> = None;
+    let mut current_date: Option<Date> = None;
     let mut items: Vec<rss::Item> = Vec::new();
 
     for el in document.select(&date_or_note_selector) {
@@ -57,7 +57,7 @@ async fn render_feed() -> Result<String, (StatusCode, String)> {
             // "April 2026", "March 2026", etc.
             let text = el.text().collect::<String>();
             let text = text.trim();
-            if let Ok(d) = chrono::NaiveDate::parse_from_str(&format!("1 {text}"), "%d %B %Y") {
+            if let Ok(d) = Date::strptime("%d %B %Y", format!("1 {text}")) {
                 current_date = Some(d);
             }
         } else {
@@ -85,9 +85,9 @@ async fn render_feed() -> Result<String, (StatusCode, String)> {
                 .unwrap_or_default();
 
             let pub_date = current_date
-                .and_then(|d| d.and_hms_opt(0, 0, 0))
-                .map(|dt| dt.and_utc().to_rfc2822())
-                .unwrap_or_else(|| Utc::now().to_rfc2822());
+                .and_then(|d| d.in_tz("UTC").ok())
+                .and_then(|dt| rfc2822::to_string(&dt).ok())
+                .unwrap_or_else(|| rfc2822::to_string(&Timestamp::now().in_tz("UTC").unwrap()).unwrap());
 
             items.push(
                 ItemBuilder::default()

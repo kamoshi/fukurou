@@ -5,7 +5,7 @@ use axum::{
     http::{StatusCode, header},
     response::{Html, IntoResponse, Response},
 };
-use chrono::{Duration, Utc};
+use jiff::Timestamp;
 use serde::Serialize;
 use std::{collections::HashMap, future::Future, sync::LazyLock};
 use tokio::sync::Mutex;
@@ -41,9 +41,9 @@ impl FeedGroup {
 
 const GROUPS: &[FeedGroup] = &[anthropic::GROUP];
 
-type CachedFeed = (chrono::DateTime<Utc>, String);
+type CachedFeed = (Timestamp, String);
 
-const FEED_CACHE_TTL: Duration = Duration::days(1);
+const FEED_CACHE_TTL_SECONDS: i64 = 24 * 60 * 60;
 const XML_CONTENT_TYPE: &str = "application/xml; charset=utf-8";
 
 static FEED_CACHE: LazyLock<Mutex<HashMap<&'static str, CachedFeed>>> =
@@ -65,10 +65,10 @@ where
     F: Future<Output = Result<String, (StatusCode, String)>>,
 {
     let mut cache = FEED_CACHE.lock().await;
-    let now = Utc::now();
+    let now = Timestamp::now();
 
     if let Some((fetched_at, xml)) = cache.get(cache_key) {
-        if now.signed_duration_since(*fetched_at) < FEED_CACHE_TTL {
+        if now.as_second() - fetched_at.as_second() < FEED_CACHE_TTL_SECONDS {
             return xml_response(xml.clone());
         }
     }

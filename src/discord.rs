@@ -1,7 +1,7 @@
 use std::env;
 use std::sync::OnceLock;
 
-use chrono::{Datelike, Timelike};
+use jiff::ZonedDateTime;
 use serenity::async_trait;
 use serenity::builder::CreateMessage;
 use serenity::http::Http;
@@ -21,7 +21,7 @@ fn init(ctx: Context) -> &'static JoinHandle<()> {
 
 async fn papal_loop(ctx: Context) {
     let channel = ChannelId::new(841002228964786197);
-    let mut last_sent = 0_u32;
+    let mut last_sent = 0_i8;
 
     loop {
         tokio::time::sleep(Duration::from_secs(10)).await;
@@ -29,8 +29,8 @@ async fn papal_loop(ctx: Context) {
     }
 }
 
-async fn papal(http: &Http, channel: &ChannelId, last_sent: &mut u32) {
-    let now = chrono::Local::now();
+async fn papal(http: &Http, channel: &ChannelId, last_sent: &mut i8) {
+    let now = ZonedDateTime::now();
     let (d, h, m) = (now.day(), now.hour(), now.minute());
 
     if d != *last_sent && h == 21 && m == 37 {

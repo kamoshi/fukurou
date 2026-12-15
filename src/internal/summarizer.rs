@@ -1,7 +1,7 @@
 use std::env;
 
 use axum::{Router, routing::get};
-use chrono::{Duration, Utc};
+use jiff::Timestamp;
 use gemini_rust::{Gemini, client::Model};
 use miniflux_api::MinifluxApi;
 use miniflux_api::models::{EntryFilter, EntryStatus, OrderBy, OrderDirection};
@@ -48,7 +48,7 @@ async fn test_miniflux() -> String {
     let http_client = Client::new();
 
     // Calculate the Unix timestamp for 2 days ago
-    let two_days_ago = (Utc::now() - Duration::days(2)).timestamp();
+    let two_days_ago = Timestamp::now().as_second() - 2 * 24 * 60 * 60;
 
     // 2. Fetch entries using a parameterized query
     // Parameters: status, offset, limit, order, direction, before, after, etc.
