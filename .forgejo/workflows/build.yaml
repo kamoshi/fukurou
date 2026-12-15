@@ -14,3 +14,12 @@ jobs:
 
       - name: Build fukurou
         run: nix build .#fukurou --print-build-logs
+
+      - name: Push result to Attic
+        env:
+          ATTIC_PUBLIC_TOKEN: ${{ secrets.ATTIC_PUBLIC_TOKEN }}
+        run: |
+          export XDG_CONFIG_HOME="$(mktemp -d)"
+          trap 'rm -rf "$XDG_CONFIG_HOME"' EXIT
+          nix shell nixpkgs#attic-client -c attic login m920x https://cache.internal "$ATTIC_PUBLIC_TOKEN"
+          nix shell nixpkgs#attic-client -c attic push m920x:public ./result
