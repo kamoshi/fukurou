@@ -1,6 +1,10 @@
 # Ignore everything
 *
 
+# Workflows
+!.forgejo
+!.forgejo/**
+
 # This file
 !.gitignore
 
